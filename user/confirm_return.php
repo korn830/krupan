@@ -118,8 +118,10 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
             'new_asset_status'  => 'ใช้งานปกติ',
         ], JSON_UNESCAPED_UNICODE);
 
-        $conn->prepare("INSERT INTO asset_action_log (asset_id, action_type, user_id, details) VALUES (?, ?, ?, ?)")
-             ->execute([(int)$borrow['asset_id'], 'borrow', $user_id, $logDetails]);
+        // 'return' ไม่ใช่ 'borrow' จะได้แยกออกในหน้าประวัติ
+        $conn->prepare(
+            "INSERT INTO asset_action_log (asset_id, action_type, user_id, actor_name, details) VALUES (?, ?, ?, ?, ?)"
+        )->execute([(int)$borrow['asset_id'], 'return', $user_id, $_SESSION['name'] ?? null, $logDetails]);
 
         $conn->commit();
         $_SESSION['success_message'] = 'คืนครุภัณฑ์ ' . $borrow['asset_code'] . ' เรียบร้อยแล้ว';

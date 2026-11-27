@@ -19,9 +19,24 @@ if (isset($_GET['id']) && $_SERVER["REQUEST_METHOD"] === "GET") {
             // เริ่มต้น Transaction เพื่อให้แน่ใจว่าข้อมูลถูกลบทั้งหมดหรือไม่มีการลบเลย (ป้องกันข้อมูลเสียหาย)
             $conn->beginTransaction();
 
-            // ลบรายการในตาราง asset_action_log ที่เกี่ยวข้องกับ asset_id นี้ก่อน
-            $stmt = $conn->prepare("DELETE FROM asset_action_log WHERE asset_id = ?");
-            $stmt->execute([$asset_id]);
+            // ไม่ลบประวัติของครุภัณฑ์ชิ้นนี้อีกแล้ว
+            // foreign key เปลี่ยนเป็น ON DELETE SET NULL (migration 006)
+            // asset_id จะกลายเป็น NULL เอง ประวัติยังอยู่ครบ
+            // และหน้าประวัติอ่านเลขครุภัณฑ์กับชื่อจาก details แทนเมื่อหาตัวครุภัณฑ์ไม่เจอ
+
+            // บันทึก log การลบ "ก่อน" ลบตัวครุภัณฑ์
+            // ถ้าบันทึกทีหลัง asset_id ที่อ้างถึงจะไม่มีอยู่แล้ว foreign key จึงไม่ผ่าน
+            // เก็บเลขครุภัณฑ์กับชื่อไว้ใน details ด้วย เพราะ asset_id จะถูกตั้งเป็น NULL
+            // ทันทีที่ลบตัวครุภัณฑ์ หน้าประวัติจะได้ยังแสดงได้ว่าเป็นของชิ้นไหน
+            $logDetails = json_encode([
+                'action' => 'delete',
+                'asset_id' => $asset_id,
+                'asset_code' => $asset_to_delete['asset_code'],
+                'name' => $asset_to_delete['name']
+            ], JSON_UNESCAPED_UNICODE);
+
+            $logStmt = $conn->prepare("INSERT INTO asset_action_log (asset_id, action_type, user_id, actor_name, details) VALUES (?, 'delete', ?, ?, ?)");
+            $logStmt->execute([$asset_id, $_SESSION['user_id'], $_SESSION['name'] ?? null, $logDetails]);
 
             // ลบข้อมูลครุภัณฑ์ออกจากฐานข้อมูล
             $stmt = $conn->prepare("DELETE FROM assets WHERE asset_id = ?");
@@ -29,18 +44,6 @@ if (isset($_GET['id']) && $_SERVER["REQUEST_METHOD"] === "GET") {
 
             // ตรวจสอบว่าลบสำเร็จหรือไม่
             if ($stmt->rowCount() > 0) {
-                // บันทึก Log การลบ
-                $logDetails = json_encode([
-                    'action' => 'delete',
-                    'asset_id' => $asset_id,
-                    'asset_code' => $asset_to_delete['asset_code'],
-                    'name' => $asset_to_delete['name']
-                ], JSON_UNESCAPED_UNICODE);
-
-                $logStmt = $conn->prepare("INSERT INTO asset_action_log (asset_id, action_type, user_id, details) VALUES (?, 'delete', ?, ?)");
-                // ในกรณีที่ลบข้อมูล asset ออกไปแล้ว เราอาจจะใช้ asset_id เดิม หรือกำหนดเป็น NULL/0 ถ้าไม่ต้องการผูกกับ ID ที่ถูกลบไปแล้ว
-                // แต่เพื่อวัตถุประสงค์ในการเก็บ log ว่า asset_id นี้ถูกลบไปแล้ว เราจะยังคงใช้ asset_id เดิม
-                $logStmt->execute([$asset_id, $_SESSION['user_id'], $logDetails]);
 
                 // ลบไฟล์รูปภาพที่เกี่ยวข้อง หากมี (ใช้ path แบบ absolute)
                 $uploadDir = __DIR__ . '/uploads/';

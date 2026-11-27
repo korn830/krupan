@@ -9,8 +9,17 @@ $sql = "SELECT
             l.*,
             u.username,
             u.name AS user_name,
-            COALESCE(a.asset_code, JSON_UNQUOTE(JSON_EXTRACT(l.details, '$.asset_code'))) AS asset_code,
-            COALESCE(a.name, JSON_UNQUOTE(JSON_EXTRACT(l.details, '$.name'))) AS asset_name
+            -- ถ้าครุภัณฑ์ถูกลบไปแล้ว ถอยไปอ่านจาก details ที่บันทึกไว้ตอนนั้น
+            -- แต่ต้องเช็กว่าเป็นข้อความจริง ๆ เพราะแถวชนิด edit เก็บ name เป็น
+            -- อ็อบเจกต์ {old,new} ถ้าดึงมาตรง ๆ หน้าเว็บจะโชว์ JSON ดิบในช่องชื่อ
+            COALESCE(a.asset_code,
+                CASE WHEN JSON_TYPE(JSON_EXTRACT(l.details, '$.asset_code')) = 'STRING'
+                     THEN JSON_UNQUOTE(JSON_EXTRACT(l.details, '$.asset_code')) END,
+                JSON_UNQUOTE(JSON_EXTRACT(l.details, '$._asset.asset_code'))) AS asset_code,
+            COALESCE(a.name,
+                CASE WHEN JSON_TYPE(JSON_EXTRACT(l.details, '$.name')) = 'STRING'
+                     THEN JSON_UNQUOTE(JSON_EXTRACT(l.details, '$.name')) END,
+                JSON_UNQUOTE(JSON_EXTRACT(l.details, '$._asset.name'))) AS asset_name
         FROM asset_action_log l
         LEFT JOIN users u ON l.user_id = u.user_id
         LEFT JOIN assets a ON l.asset_id = a.asset_id
@@ -61,22 +70,38 @@ $locations = $conn->query("SELECT location_id, name FROM locations")->fetchAll(P
                             <td><?= htmlspecialchars($log['action_time']) ?></td>
                             <td>
                                 <?php
-                                if ($log['action_type'] === 'add') {
-                                    echo '<span class="badge bg-success"><i class="fas fa-plus"></i> เพิ่มครุภัณฑ์</span>';
-                                } elseif ($log['action_type'] === 'delete') {
-                                    echo '<span class="badge bg-danger"><i class="fas fa-trash"></i> ลบ</span>';
-                                } elseif ($log['action_type'] === 'edit') {
-                                    echo '<span class="badge bg-warning text-dark"><i class="fas fa-edit"></i> อัปเดต/แก้ไข</span>';
-                                } else {
-                                    echo '<span class="badge bg-secondary"><i class="fas fa-sync"></i> ' . htmlspecialchars($log['action_type']) . '</span>';
-                                }
+                                // ชนิดการกระทำทั้งหมดที่ระบบบันทึก (ดู migration 006)
+                                $actionLabels = [
+                                    'add'     => ['bg-success',            'fa-plus',         'เพิ่มครุภัณฑ์'],
+                                    'edit'    => ['bg-warning text-dark',  'fa-edit',         'อัปเดต/แก้ไข'],
+                                    'delete'  => ['bg-danger',             'fa-trash',        'ลบครุภัณฑ์'],
+                                    'borrow'  => ['bg-info',               'fa-hand-holding', 'ขอยืม'],
+                                    'approve' => ['bg-primary',            'fa-check',        'อนุมัติการยืม'],
+                                    'reject'  => ['bg-secondary',          'fa-xmark',        'ปฏิเสธการยืม'],
+                                    'return'  => ['bg-success',            'fa-rotate-left',  'คืนครุภัณฑ์'],
+                                ];
+                                [$cls, $icon, $label] = $actionLabels[$log['action_type']]
+                                    ?? ['bg-secondary', 'fa-sync', $log['action_type']];
+                                printf('<span class="badge %s"><i class="fas %s"></i> %s</span>',
+                                    $cls, $icon, htmlspecialchars($label));
                                 ?>
                             </td>
                             <td>
                                 <strong class="text-primary"><?= htmlspecialchars($log['asset_code'] ?? 'N/A') ?></strong><br>
                                 <small class="text-muted"><?= htmlspecialchars($log['asset_name'] ?? 'N/A') ?></small>
                             </td>
-                            <td><i class="fas fa-user-circle text-muted me-1"></i> <?= htmlspecialchars($log['user_name'] ?: $log['username']) ?></td>
+                            <td>
+                                <i class="fas fa-user-circle text-muted me-1"></i>
+                                <?php
+                                // บัญชีที่ถูกลบไปแล้ว user_id จะเป็น NULL (ON DELETE SET NULL)
+                                // จึงถอยไปใช้ชื่อที่บันทึกไว้ในแถวประวัติตอนนั้น
+                                $actor = $log['user_name'] ?: ($log['username'] ?: $log['actor_name']);
+                                echo htmlspecialchars($actor ?: 'ไม่ทราบ');
+                                if (!$log['user_id'] && $actor) {
+                                    echo ' <span class="badge bg-secondary">บัญชีถูกลบแล้ว</span>';
+                                }
+                                ?>
+                            </td>
                             <td>
                                 <?php if ($log['action_type'] === 'add'): ?>
                                     <button class="btn btn-sm btn-outline-success view-add-details-btn" data-details='<?= htmlspecialchars($log['details'], ENT_QUOTES) ?>'><i class="fas fa-search"></i> ดูข้อมูล</button>
@@ -84,6 +109,8 @@ $locations = $conn->query("SELECT location_id, name FROM locations")->fetchAll(P
                                     <button class="btn btn-sm btn-outline-warning text-dark view-diff-btn" data-details='<?= htmlspecialchars($log['details'], ENT_QUOTES) ?>'><i class="fas fa-search"></i> ดูข้อมูล</button>
                                 <?php elseif ($log['action_type'] === 'delete'): ?>
                                     <button class="btn btn-sm btn-outline-danger view-delete-details-btn" data-details='<?= htmlspecialchars($log['details'], ENT_QUOTES) ?>'><i class="fas fa-search"></i> ดูข้อมูล</button>
+                                <?php elseif (!empty($log['details']) && $log['details'] !== 'null'): ?>
+                                    <button class="btn btn-sm btn-outline-info view-add-details-btn" data-details='<?= htmlspecialchars($log['details'], ENT_QUOTES) ?>'><i class="fas fa-search"></i> ดูข้อมูล</button>
                                 <?php else: ?>
                                     <span class="text-muted small">-</span>
                                 <?php endif; ?>
@@ -151,6 +178,7 @@ $(document).ready(function() {
         let html = '<table class="table table-bordered"><thead><tr class="table-light"><th>หัวข้อ</th><th>ข้อมูลเดิม</th><th>ข้อมูลใหม่ (ที่ถูกเปลี่ยน)</th></tr></thead><tbody>';
         for (const key in diff) {
             if(key === 'action' || key === 'note' || key === 'ip') continue; // ข้ามข้อมูลเชิงระบบ
+            if(key.charAt(0) === '_') continue; // คีย์ภายใน เช่น _asset ที่เก็บไว้อ้างอิงเฉย ๆ
             let fName = formatFieldName(key);
             let oVal = formatFieldValue(key, diff[key]?.old);
             let nVal = formatFieldValue(key, diff[key]?.new || diff[key]); // รองรับรูปแบบที่บันทึกมาจาก QR Update

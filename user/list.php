@@ -147,8 +147,8 @@ if (isset($_GET['fetch_asset']) && isset($_GET['id'])) {
                 'status' => 'รออนุมัติ' // สถานะใน log ควรตรงกับสถานะใน borrow_history
             ], JSON_UNESCAPED_UNICODE);
 
-            $logStmt = $conn->prepare("INSERT INTO asset_action_log (asset_id, action_type, user_id, details) VALUES (?, ?, ?, ?)");
-            $logStmt->execute([$asset_id, 'borrow', $user_id, $logDetails]); // 'action_type' เป็น 'borrow'
+            $logStmt = $conn->prepare("INSERT INTO asset_action_log (asset_id, action_type, user_id, actor_name, details) VALUES (?, ?, ?, ?, ?)");
+            $logStmt->execute([$asset_id, 'borrow', $user_id, $_SESSION['name'] ?? null, $logDetails]); // 'action_type' เป็น 'borrow'
             // **!!! สิ้นสุดส่วนที่เพิ่มเข้ามาสำหรับการบันทึก Log !!!**
 
             $conn->commit();

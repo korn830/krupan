@@ -79,15 +79,14 @@ if (isset($_GET['delete_user_id'])) {
                 // ถ้ามียืมอยู่ ไม่ลบ และแจ้งเตือน
                 $message = '<div class="alert alert-danger">ไม่สามารถลบผู้ใช้ได้ เนื่องจากยังมีรายการยืมค้างอยู่</div>';
             } else {
-                // ลบ log ที่เกี่ยวข้องก่อน
-                $stmt = $conn->prepare("DELETE FROM asset_action_log WHERE user_id = ?");
-                $stmt->execute([$delete_id]);
-
-                // ลบผู้ใช้
+                // เดิมลบประวัติการทำงานของผู้ใช้คนนี้ทิ้งทั้งหมดก่อนลบบัญชี
+                // ทำให้ตรวจย้อนหลังไม่ได้ว่าบัญชีที่ถูกลบเคยทำอะไรไว้บ้าง
+                // ตอนนี้ foreign key เป็น ON DELETE SET NULL แล้ว (migration 006)
+                // ประวัติจึงอยู่ต่อ และยังบอกได้ว่าใครทำ เพราะเก็บชื่อไว้ในคอลัมน์ actor_name
                 $stmt = $conn->prepare("DELETE FROM users WHERE user_id = ?");
                 $stmt->execute([$delete_id]);
 
-                $message = '<div class="alert alert-success">ลบผู้ใช้และข้อมูล log ที่เกี่ยวข้องเรียบร้อยแล้ว</div>';
+                $message = '<div class="alert alert-success">ลบผู้ใช้เรียบร้อยแล้ว (ประวัติการทำงานยังเก็บไว้)</div>';
             }
         } catch (PDOException $e) {
             $message = '<div class="alert alert-danger">เกิดข้อผิดพลาด: ' . htmlspecialchars($e->getMessage()) . '</div>';

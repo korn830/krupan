@@ -17,7 +17,8 @@ if (isset($_POST['action']) && isset($_POST['borrow_id'])) {
     $action = $_POST['action']; // 'approve' or 'reject'
     $newStatus = '';
     $assetStatus = '';
-    $logActionType = 'borrow';
+    // เดิมบันทึกเป็น 'borrow' ทั้งอนุมัติและปฏิเสธ ดูประวัติแล้วแยกไม่ออก
+    $logActionType = ($action === 'approve') ? 'approve' : 'reject';
 
     // กำหนดสถานะใหม่และประเภท log ตาม action
     if ($action === 'approve') {
@@ -59,8 +60,8 @@ if (isset($_POST['action']) && isset($_POST['borrow_id'])) {
                 'new_asset_status' => $assetStatus
             ], JSON_UNESCAPED_UNICODE);
 
-            $logStmt = $conn->prepare("INSERT INTO asset_action_log (asset_id, action_type, user_id, details) VALUES (?, ?, ?, ?)");
-            $logStmt->execute([$asset_id, $logActionType, $_SESSION['user_id'], $logDetails]);
+            $logStmt = $conn->prepare("INSERT INTO asset_action_log (asset_id, action_type, user_id, actor_name, details) VALUES (?, ?, ?, ?, ?)");
+            $logStmt->execute([$asset_id, $logActionType, $_SESSION['user_id'], $_SESSION['name'] ?? null, $logDetails]);
 
         } else {
             throw new Exception("ไม่พบรายการยืมที่ระบุ (Borrow ID: $borrow_id)");

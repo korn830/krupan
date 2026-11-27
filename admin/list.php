@@ -120,9 +120,18 @@ if ($_SERVER["REQUEST_METHOD"] === "POST") {
             }
 
             if (!empty($diff)) {
+                // เก็บเลขครุภัณฑ์กับชื่อ ณ ขณะนั้นไว้ด้วย
+                // ถ้าครุภัณฑ์ถูกลบภายหลัง asset_id จะกลายเป็น NULL
+                // ประวัติการแก้ไขจะได้ยังบอกได้ว่าเป็นของชิ้นไหน ไม่ขึ้น N/A
+                // ใช้คีย์ขึ้นต้นด้วยขีดล่าง เพื่อให้หน้าแสดงผลข้ามไป
+                // ไม่ไปปนกับรายการฟิลด์ที่เปลี่ยนจริง
+                $diff['_asset'] = [
+                    'asset_code' => $oldData['asset_code'] ?? null,
+                    'name'       => $oldData['name'] ?? null,
+                ];
                 $logDetails = json_encode($diff, JSON_UNESCAPED_UNICODE);
-                $logStmt = $conn->prepare("INSERT INTO asset_action_log (asset_id, action_type, user_id, details) VALUES (?, 'edit', ?, ?)");
-                $logStmt->execute([$asset_id, $_SESSION['user_id'], $logDetails]);
+                $logStmt = $conn->prepare("INSERT INTO asset_action_log (asset_id, action_type, user_id, actor_name, details) VALUES (?, 'edit', ?, ?, ?)");
+                $logStmt->execute([$asset_id, $_SESSION['user_id'], $_SESSION['name'] ?? null, $logDetails]);
             }
             
             $_SESSION['success_message'] = "แก้ไขครุภัณฑ์ '{$name}' สำเร็จแล้ว!";
@@ -247,8 +256,8 @@ if ($_SERVER["REQUEST_METHOD"] === "POST") {
             ]);
             $lastAssetId = $conn->lastInsertId();
             $logDetails = json_encode(['action' => 'add', 'asset_code' => $asset_code, 'name' => $name], JSON_UNESCAPED_UNICODE);
-            $logStmt = $conn->prepare("INSERT INTO asset_action_log (asset_id, action_type, user_id, details) VALUES (?, 'add', ?, ?)");
-            $logStmt->execute([$lastAssetId, $_SESSION['user_id'], $logDetails]);
+            $logStmt = $conn->prepare("INSERT INTO asset_action_log (asset_id, action_type, user_id, actor_name, details) VALUES (?, 'add', ?, ?, ?)");
+            $logStmt->execute([$lastAssetId, $_SESSION['user_id'], $_SESSION['name'] ?? null, $logDetails]);
 
             $_SESSION['success_message'] = "เพิ่มครุภัณฑ์ '{$name}' สำเร็จแล้ว!";
             header("Location: list.php");

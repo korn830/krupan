@@ -35,7 +35,7 @@ if ($_SERVER["REQUEST_METHOD"] == "POST" && isset($_FILES['excel_file'])) {
 
         $checkStmt = $conn->prepare("SELECT COUNT(*) FROM assets WHERE asset_code = ?");
         $insertStmt = $conn->prepare("INSERT INTO assets (asset_code, name, description, category_id, location_id, department_id, status, purchase_date, price, image_url) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)");
-        $logStmt = $conn->prepare("INSERT INTO asset_action_log (asset_id, action_type, user_id, details) VALUES (?, 'add', ?, ?)");
+        $logStmt = $conn->prepare("INSERT INTO asset_action_log (asset_id, action_type, user_id, actor_name, details) VALUES (?, 'add', ?, ?, ?)");
 
         // ฟังก์ชันช่วยดึงเฉพาะตัวเลข ID จากข้อความรูปแบบ "ID - Name"
         $extractId = function($val) {
@@ -144,7 +144,7 @@ if ($_SERVER["REQUEST_METHOD"] == "POST" && isset($_FILES['excel_file'])) {
                 'price' => $price
             ], JSON_UNESCAPED_UNICODE);
             
-            $logStmt->execute([$newAssetId, $_SESSION['user_id'], $logDetails]);
+            $logStmt->execute([$newAssetId, $_SESSION['user_id'], $_SESSION['name'] ?? null, $logDetails]);
 
             $successCount++;
         }

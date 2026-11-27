@@ -79,14 +79,18 @@ CREATE TABLE asset_history (
 -- ตารางประวัติการเพิ่ม/แก้ไขข้อมูลครุภัณฑ์
 CREATE TABLE asset_action_log (
     log_id INT AUTO_INCREMENT PRIMARY KEY,
-    asset_id INT NOT NULL,
-    action_type ENUM('add', 'edit', 'borrow') NOT NULL,
+    -- ยอมให้เป็น NULL ได้ เพราะถ้าครุภัณฑ์หรือผู้ใช้ถูกลบ
+    -- เราอยากให้แถวประวัติยังอยู่ ไม่ใช่หายไปพร้อมกัน
+    asset_id INT NULL,
+    action_type ENUM('add', 'edit', 'delete', 'borrow', 'return', 'approve', 'reject') NOT NULL,
     type ENUM('ย้าย', 'ซ่อม', 'จำหน่าย'),
     action_time DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
-    user_id INT NOT NULL,
+    user_id INT NULL,
+    actor_name VARCHAR(100) NULL COMMENT 'ชื่อผู้ทำ ณ ขณะนั้น เผื่อบัญชีถูกลบภายหลัง',
     details TEXT,
-    FOREIGN KEY (asset_id) REFERENCES assets(asset_id),
-    FOREIGN KEY (user_id) REFERENCES users(user_id)
+    INDEX idx_log_time (action_time),
+    FOREIGN KEY (asset_id) REFERENCES assets(asset_id) ON DELETE SET NULL,
+    FOREIGN KEY (user_id)  REFERENCES users(user_id)  ON DELETE SET NULL
 );
 
 -- ตารางคำขอยืม-คืนครุภัณฑ์

@@ -144,9 +144,9 @@ function tool_update_asset_status(PDO $conn, array $input, int $adminUserId): ar
         ], JSON_UNESCAPED_UNICODE);
 
         $log = $conn->prepare(
-            "INSERT INTO asset_action_log (asset_id, action_type, user_id, details) VALUES (?, 'edit', ?, ?)"
+            "INSERT INTO asset_action_log (asset_id, action_type, user_id, actor_name, details) VALUES (?, 'edit', ?, ?, ?)"
         );
-        $log->execute([$asset['asset_id'], $adminUserId, $details]);
+        $log->execute([$asset['asset_id'], $adminUserId, $_SESSION['name'] ?? null, $details]);
 
         $conn->commit();
     } catch (PDOException $e) {
