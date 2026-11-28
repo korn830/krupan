@@ -125,3 +125,17 @@ CREATE TABLE ai_chat_history (
     INDEX idx_ai_chat_user_time (user_id, created_at),
     FOREIGN KEY (user_id) REFERENCES users(user_id) ON DELETE CASCADE
 );
+
+-- ตารางอ้างอิงรหัสพัสดุ FSN สำหรับให้ผู้ช่วย AI ค้นหา
+-- มีเพื่อกันไม่ให้โมเดลเดารหัสเอง รหัสพัสดุราชการต้องตรงตามคู่มือ
+-- รหัสกลุ่มคือสองหลักแรกของ class_code คำนวณตอน query
+CREATE TABLE fsn_catalog (
+    fsn_id INT AUTO_INCREMENT PRIMARY KEY,
+    class_code CHAR(4) NOT NULL,
+    name_th VARCHAR(255) NOT NULL,
+    keywords VARCHAR(255) NULL,
+    source ENUM('category', 'manual') NOT NULL DEFAULT 'manual',
+    created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    UNIQUE KEY uq_fsn_class_name (class_code, name_th),
+    INDEX idx_fsn_class (class_code)
+);

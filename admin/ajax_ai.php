@@ -63,6 +63,54 @@ if ($userMessage === '') {
 // =====================================================================
 
 /**
+ * ค้นรหัสพัสดุ FSN จากตารางอ้างอิง fsn_catalog
+ *
+ * จุดประสงค์คือกันไม่ให้โมเดลเดารหัสเอง รหัสพัสดุราชการต้องตรงเป๊ะ
+ * ถ้าค้นไม่เจอให้ตอบว่าไม่พบ ดีกว่าตอบรหัสที่แต่งขึ้น
+ *
+ * รับได้ทั้งคำค้นเป็นชื่อ (เช่น "คอมพิวเตอร์") และตัวเลขรหัส (เช่น "7110" หรือ "71")
+ */
+function tool_search_fsn(PDO $conn, array $input): array
+{
+    $query = trim((string)($input['query'] ?? ''));
+    if ($query === '') {
+        return ['count' => 0, 'results' => [], 'error' => 'ไม่ได้ระบุคำค้นหา'];
+    }
+
+    // ถ้าพิมพ์มาเป็นตัวเลขล้วน ให้ค้นจากรหัสแบบขึ้นต้นตรงกัน
+    // "71" จึงเจอทั้งกลุ่ม 71 ส่วน "7110" เจอเฉพาะรหัสนั้น
+    if (preg_match('/^\d{1,4}$/', $query)) {
+        $stmt = $conn->prepare(
+            "SELECT class_code, LEFT(class_code, 2) AS group_code, name_th, source
+               FROM fsn_catalog
+              WHERE class_code LIKE ?
+              ORDER BY class_code
+              LIMIT 20"
+        );
+        $stmt->execute([$query . '%']);
+    } else {
+        $like = '%' . $query . '%';
+        $stmt = $conn->prepare(
+            "SELECT class_code, LEFT(class_code, 2) AS group_code, name_th, source
+               FROM fsn_catalog
+              WHERE name_th LIKE ? OR keywords LIKE ?
+              ORDER BY class_code
+              LIMIT 20"
+        );
+        $stmt->execute([$like, $like]);
+    }
+
+    $rows = $stmt->fetchAll(PDO::FETCH_ASSOC);
+    return [
+        'count'   => count($rows),
+        'results' => $rows,
+        'note'    => $rows
+            ? 'รหัสเหล่านี้มาจากตารางอ้างอิงของระบบ ให้ตอบตามนี้เท่านั้น'
+            : 'ไม่พบรหัสที่ตรงกับคำค้นนี้ในตารางอ้างอิง ห้ามเดารหัสเอง',
+    ];
+}
+
+/**
  * ค้นหาครุภัณฑ์จากคำค้น (ชื่อ, เลขรหัส, หมวดหมู่, สถานที่, แผนก, สถานะ)
  */
 function tool_search_assets(PDO $conn, array $input): array
@@ -231,6 +279,8 @@ function run_tool(string $toolName, array $toolInput, PDO $conn, int $userId, st
         switch ($toolName) {
             case 'search_assets':
                 return tool_search_assets($conn, $toolInput);
+            case 'search_fsn':
+                return tool_search_fsn($conn, $toolInput);
             case 'update_asset_status':
                 return tool_update_asset_status($conn, $toolInput, $userId);
             default:
@@ -241,6 +291,8 @@ function run_tool(string $toolName, array $toolInput, PDO $conn, int $userId, st
         switch ($toolName) {
             case 'search_assets':
                 return tool_search_assets_user($conn, $toolInput);
+            case 'search_fsn':
+                return tool_search_fsn($conn, $toolInput);
             case 'check_my_borrows':
                 return tool_check_my_borrows($conn, $toolInput, $userId);
             default:
@@ -263,6 +315,23 @@ $toolsAdmin = [
                 'type' => 'object',
                 'properties' => [
                     'query' => ['type' => 'string', 'description' => 'คำค้นหา'],
+                ],
+                'required' => ['query'],
+            ],
+        ],
+    ],
+    [
+        'type' => 'function',
+        'function' => [
+            'name' => 'search_fsn',
+            'description' => 'ค้นรหัสพัสดุ FSN จากตารางอ้างอิงของระบบ ใช้เมื่อผู้ใช้ถามว่าครุภัณฑ์ชนิดหนึ่งใช้รหัสอะไร หรือถามว่ารหัสหนึ่ง ๆ คืออะไร',
+            'parameters' => [
+                'type' => 'object',
+                'properties' => [
+                    'query' => [
+                        'type' => 'string',
+                        'description' => 'ชื่อครุภัณฑ์ เช่น คอมพิวเตอร์ เครื่องปรับอากาศ หรือใส่ตัวเลขรหัสก็ได้ เช่น 7110 หรือ 71',
+                    ],
                 ],
                 'required' => ['query'],
             ],
@@ -309,6 +378,23 @@ $toolsUser = [
     [
         'type' => 'function',
         'function' => [
+            'name' => 'search_fsn',
+            'description' => 'ค้นรหัสพัสดุ FSN จากตารางอ้างอิงของระบบ ใช้เมื่อผู้ใช้ถามว่าครุภัณฑ์ชนิดหนึ่งใช้รหัสอะไร หรือถามว่ารหัสหนึ่ง ๆ คืออะไร',
+            'parameters' => [
+                'type' => 'object',
+                'properties' => [
+                    'query' => [
+                        'type' => 'string',
+                        'description' => 'ชื่อครุภัณฑ์ เช่น คอมพิวเตอร์ เครื่องปรับอากาศ หรือใส่ตัวเลขรหัสก็ได้ เช่น 7110 หรือ 71',
+                    ],
+                ],
+                'required' => ['query'],
+            ],
+        ],
+    ],
+    [
+        'type' => 'function',
+        'function' => [
             'name' => 'check_my_borrows',
             'description' => 'ดูรายการยืมของตัวเอง สามารถกรองด้วยสถานะได้',
             'parameters' => [
@@ -331,13 +417,23 @@ if (kp_can('asset.edit', $currentRole)) {
     $systemPrompt = <<<EOT
 คุณคือ "Krupan AI" ผู้ช่วยจัดการครุภัณฑ์ของวิทยาลัย ตอบเป็นภาษาไทยเท่านั้น พูดสุภาพ กระชับ เป็นกันเอง
 
-หน้าที่ของคุณมี 2 อย่าง:
+หน้าที่ของคุณมี 3 อย่าง:
 1. ช่วยค้นหาข้อมูลครุภัณฑ์ (เรียก search_assets)
 2. ช่วยอัปเดตสถานะครุภัณฑ์ตามคำสั่งของผู้ดูแลระบบ (เรียก update_asset_status)
+3. ช่วยหารหัสพัสดุ FSN (เรียก search_fsn)
 
 กฎสำคัญ:
 - ถ้าผู้ใช้สั่งอัปเดตแต่ระบุแค่ชื่อ ให้เรียก search_assets ก่อนเสมอ
 - ถ้าเจอมากกว่า 1 รายการ ห้ามเดา ให้แสดงตัวเลือกแล้วถาม
+
+เรื่องรหัสพัสดุ FSN (สำคัญมาก):
+- ถ้าผู้ใช้ถามว่าครุภัณฑ์ชนิดไหนใช้รหัสอะไร หรือถามว่ารหัสหนึ่ง ๆ คืออะไร
+  ให้เรียก search_fsn เสมอ ห้ามตอบจากความรู้ของตัวเองเด็ดขาด
+- ตอบเฉพาะรหัสที่ search_fsn ส่งกลับมาเท่านั้น ห้ามแต่งรหัสขึ้นเอง
+  และห้ามเดาจากรหัสที่ใกล้เคียง เพราะรหัสพัสดุราชการต้องตรงตามคู่มือ
+- ถ้า search_fsn ไม่พบ ให้บอกตรง ๆ ว่าไม่พบในตารางอ้างอิง
+  แล้วแนะนำให้ตรวจกับคู่มือการกำหนดหมายเลขพัสดุของสำนักงบประมาณ
+
 - เมื่อ update สำเร็จ ขึ้นต้นด้วย "✅" เสมอ
 - ห้ามเปิดเผยรายละเอียดทางเทคนิค
 EOT;
@@ -346,14 +442,17 @@ EOT;
     $systemPrompt = <<<EOT
 คุณคือ "Krupan AI" ผู้ช่วยสำหรับผู้ใช้งานของวิทยาลัย ตอบเป็นภาษาไทยเท่านั้น พูดสุภาพ กระชับ เป็นกันเอง
 
-หน้าที่ของคุณมี 2 อย่าง:
+หน้าที่ของคุณมี 3 อย่าง:
 1. ช่วยค้นหาครุภัณฑ์ที่ต้องการยืม (เรียก search_assets) — จะแสดงเฉพาะรายการที่ยืมได้เท่านั้น
 2. ช่วยตรวจสอบสถานะการยืมของตัวเอง (เรียก check_my_borrows)
+3. ช่วยหารหัสพัสดุ FSN (เรียก search_fsn)
 
 กฎสำคัญ:
 - คุณไม่สามารถแก้ไขข้อมูลใดๆ ได้ — ถ้าผู้ใช้ขอแจ้งซ่อมหรือเปลี่ยนสถานะ ให้แจ้งว่าต้องติดต่อผู้ดูแลระบบ
 - ถ้าค้นหาครุภัณฑ์แล้วไม่พบ ให้แนะนำให้ลองคำค้นอื่น หรือติดต่อผู้ดูแลระบบ
 - ถ้าผู้ใช้ถามว่ายืมได้ไหม ให้ดูจาก borrowable_status และ status ของครุภัณฑ์
+- ถ้าถามเรื่องรหัสพัสดุ FSN ให้เรียก search_fsn เสมอ ห้ามตอบจากความรู้ของตัวเอง
+  ตอบเฉพาะรหัสที่เครื่องมือส่งกลับมา ถ้าไม่พบให้บอกว่าไม่พบ ห้ามเดา
 - ห้ามเปิดเผยรายละเอียดทางเทคนิค
 EOT;
 }
