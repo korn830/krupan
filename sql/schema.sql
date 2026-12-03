@@ -28,16 +28,20 @@ CREATE TABLE categories (
     fsn_class CHAR(4) NULL -- ประเภทพัสดุ 4 หลักตามคู่มือสำนักงบประมาณ
 );
 
--- ตารางสถานที่
-CREATE TABLE locations (
-    location_id INT AUTO_INCREMENT PRIMARY KEY,
-    name VARCHAR(100) NOT NULL
-);
-
 -- ตารางแผนก/หน่วยงาน
 CREATE TABLE departments (
     department_id INT AUTO_INCREMENT PRIMARY KEY,
     name VARCHAR(100) NOT NULL
+);
+
+-- ตารางสถานที่
+CREATE TABLE locations (
+    location_id INT AUTO_INCREMENT PRIMARY KEY,
+    name VARCHAR(100) NOT NULL,
+    -- แผนกที่ดูแลสถานที่นี้ ใช้กรองรายการสถานที่ตามแผนกที่เลือกในหน้าเพิ่มครุภัณฑ์
+    -- หน้า admin/list.php อ่านคอลัมน์นี้ ถ้าไม่มีจะเปิดหน้าไม่ได้เลย
+    department_id INT NULL,
+    FOREIGN KEY (department_id) REFERENCES departments(department_id) ON DELETE SET NULL
 );
 
 -- ตารางครุภัณฑ์
@@ -126,16 +130,27 @@ CREATE TABLE ai_chat_history (
     FOREIGN KEY (user_id) REFERENCES users(user_id) ON DELETE CASCADE
 );
 
--- ตารางอ้างอิงรหัสพัสดุ FSN สำหรับให้ผู้ช่วย AI ค้นหา
--- มีเพื่อกันไม่ให้โมเดลเดารหัสเอง รหัสพัสดุราชการต้องตรงตามคู่มือ
--- รหัสกลุ่มคือสองหลักแรกของ class_code คำนวณตอน query
+-- ตารางอ้างอิงรหัสพัสดุ FSN สำหรับให้ผู้ช่วย AI ค้นหา และให้หน้าเพิ่มครุภัณฑ์
+-- แสดงชื่อกลุ่ม/ประเภท/ชนิด มีเพื่อกันไม่ให้โมเดลเดารหัสเอง
+-- รหัสพัสดุราชการต้องตรงตามคู่มือสำนักงบประมาณ
+--
+-- เก็บ 3 ระดับในตารางเดียว ตามที่คู่มือแบ่งไว้
+--   level='group' code=2 หลัก             เช่น 71   = เครื่องตกแต่ง
+--   level='class' code=4 หลัก             เช่น 7110 = เครื่องตกแต่งสำนักงาน
+--   level='type'  code=4 หลัก + type_code เช่น 7110 + 002 = ตู้เก็บเอกสารเป็นลิ้นชัก
+--
+-- นำเข้าข้อมูลจากคู่มือด้วย sql/fsn_reference.sql (4,987 แถว)
 CREATE TABLE fsn_catalog (
     fsn_id INT AUTO_INCREMENT PRIMARY KEY,
-    class_code CHAR(4) NOT NULL,
+    level ENUM('group', 'class', 'type') NOT NULL,
+    code VARCHAR(4) NOT NULL,
+    -- ใช้ค่าว่างแทน NULL เพราะ MySQL ยอมให้ NULL ซ้ำกันใน UNIQUE KEY
+    type_code CHAR(3) NOT NULL DEFAULT '',
     name_th VARCHAR(255) NOT NULL,
     keywords VARCHAR(255) NULL,
     source ENUM('category', 'manual') NOT NULL DEFAULT 'manual',
     created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
-    UNIQUE KEY uq_fsn_class_name (class_code, name_th),
-    INDEX idx_fsn_class (class_code)
+    UNIQUE KEY uq_fsn (level, code, type_code),
+    INDEX idx_fsn_code (code),
+    INDEX idx_fsn_name (name_th)
 );

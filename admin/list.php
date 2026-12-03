@@ -7,6 +7,39 @@ require_once dirname(__DIR__) . '/assets/fsn.php'; // กฎการกำห�
 
 $uploadDir = '../uploads/';
 
+/**
+ * ปีงบประมาณปัจจุบันเป็น พ.ศ. ใช้เป็นค่าเริ่มต้นของช่องปีงบประมาณ
+ * ปีงบประมาณไทยเริ่ม 1 ตุลาคม ของเดือน 10 ขึ้นไปจึงนับเป็นปีถัดไป
+ */
+$kpBudgetYear = (int)date('Y') + 543 + ((int)date('n') >= 10 ? 1 : 0);
+
+/**
+ * ลำดับคุณลักษณะที่ใช้ไปแล้วของแต่ละ ประเภท-ชนิด พร้อมชื่อของและจำนวนชิ้น
+ *
+ * หน้าเพิ่มครุภัณฑ์เอาไปทำตัวเลือกให้ผู้ดูแลเลือกว่า
+ * ของที่กำลังเพิ่มเป็นแบบเดียวกับที่มีอยู่แล้ว หรือเป็นแบบใหม่
+ * ถ้าเป็นแบบเดิมต้องใช้เลขชุดที่ 3 เดิม แล้วไปเพิ่มที่ลำดับชิ้นแทน
+ *
+ * ดึงมาทีเดียวตอนโหลดหน้า จะได้ไม่ต้องเรียก ajax ตอนเลือกประเภท
+ */
+$kpSerials = [];
+foreach ($conn->query(
+    "SELECT SUBSTRING_INDEX(asset_code, '-', 2) AS prefix,
+            SUBSTRING_INDEX(SUBSTRING_INDEX(asset_code, '-', 3), '-', -1) AS serial,
+            MIN(name) AS sample_name,
+            COUNT(*)  AS pieces
+       FROM assets
+      WHERE asset_code REGEXP '^[0-9]{4}-[0-9]{3}-[0-9]{4}'
+      GROUP BY prefix, serial
+      ORDER BY prefix, serial"
+) as $r) {
+    $kpSerials[$r['prefix']][] = [
+        'serial' => $r['serial'],
+        'name'   => $r['sample_name'],
+        'pieces' => (int)$r['pieces'],
+    ];
+}
+
 // Add this PHP block at the top of the file to handle asset data fetching
 if (isset($_GET['fetch_asset']) && isset($_GET['id'])) {
     $asset_id = $_GET['id'];
@@ -159,11 +192,19 @@ if ($_SERVER["REQUEST_METHOD"] === "POST") {
 
         $image_filename = null;
 
-        // --- หมายเลขพัสดุตามระบบ FSN ---
-        // ผู้ดูแลกรอกแค่ ประเภท (4 หลัก) กับ ชนิด (3 หลัก)
-        // เลขลำดับ 4 หลักท้าย คู่มือให้หน่วยงานกำหนดเองแบบเรียงลำดับไม่ซ้ำ ระบบจึงหาเลขว่างถัดไปให้
+        // --- หมายเลขพัสดุตามระบบ FSN แบบ 5 ชุดที่วิทยาลัยใช้จริง ---
+        //
+        //   GGCC-TTT-DDDD-YYF-III
+        //
+        // ผู้ดูแลกรอก 4 ช่อง: ประเภท (4 หลัก), ชนิด (3 หลัก),
+        //                     ปีงบประมาณ, ประเภทเงิน (1 หลัก)
+        // อีก 2 ชุดระบบหาให้เอง
+        //   DDDD ลำดับคุณลักษณะ — คู่มือให้หน่วยงานกำหนดเองแบบเรียงไม่ซ้ำ
+        //   III  ลำดับชิ้น      — เลขวิ่งต่อเนื่องของของชนิดนั้น
         $fsn_class = trim((string)($_POST['fsn_class'] ?? ''));
         $fsn_type  = trim((string)($_POST['fsn_type']  ?? ''));
+        $fsn_year  = trim((string)($_POST['fsn_year']  ?? ''));
+        $fsn_fund  = trim((string)($_POST['fsn_fund']  ?? ''));
 
         // ประเภทยึดตามหมวดหมู่ที่เลือกเป็นหลัก ไม่เชื่อค่าที่ส่งมากับฟอร์ม
         // ช่องในหน้าเว็บถูกล็อกไว้ก็จริง แต่ใครก็แก้ค่าที่ส่งมาได้
@@ -186,14 +227,59 @@ if ($_SERVER["REQUEST_METHOD"] === "POST") {
             exit;
         }
 
+        // ปีงบประมาณรับได้ทั้ง 4 หลัก (2569) และ 2 หลัก (69) แล้วเก็บเป็น 2 หลัก
+        if (!preg_match('/^\\d{2}$|^25\\d{2}$|^26\\d{2}$/', $fsn_year)) {
+            $_SESSION['error_message'] = 'กรุณากรอกปีงบประมาณเป็น พ.ศ. เช่น 2569 หรือ 69';
+            header("Location: list.php");
+            exit;
+        }
+        $fsn_yy = (int)substr($fsn_year, -2);
+
+        // ประเภทเงินเป็นตัวเลขหลักเดียว ความหมายของแต่ละรหัสยังรอยืนยันจากงานพัสดุ
+        // จึงไม่จำกัดว่าต้องเป็นค่าใดค่าหนึ่ง แค่ต้องเป็นเลขหลักเดียว
+        if (!preg_match('/^\\d$/', $fsn_fund)) {
+            $_SESSION['error_message'] = 'กรุณากรอกประเภทเงินเป็นตัวเลขหลักเดียว';
+            header("Location: list.php");
+            exit;
+        }
+
         $prefix = $fsn_class . '-' . $fsn_type;
-        $next   = fsn_next_serial($conn, $prefix);
+
+        // ลำดับคุณลักษณะ (ชุดที่ 3) มี 2 ทาง
+        //   ของแบบเดิมที่มีอยู่แล้ว -> ใช้เลขเดิม แล้วไปเพิ่มที่ลำดับชิ้นแทน
+        //                              เช่น คอมพิวเตอร์รุ่นเดิมเครื่องที่ 2 ได้ ...-0001-691-002
+        //   ของแบบใหม่             -> ขอเลขถัดไปที่ยังว่าง
+        // คู่มือระบุว่าเลขชุดนี้คือ "คุณลักษณะ" ของพัสดุ ของที่เหมือนกันจึงต้องใช้เลขเดียวกัน
+        $pickedSerial = trim((string)($_POST['fsn_serial'] ?? ''));
+        $next = 0;
+        if (preg_match('/^\d{4}$/', $pickedSerial) && $pickedSerial !== '0000') {
+            // ต้องเป็นเลขที่มีอยู่จริงกับประเภท+ชนิดนี้ ไม่ให้กรอกเลขใหม่เอง
+            // เพราะจะทำให้เลขลำดับคุณลักษณะขาดช่วงโดยไม่มีใครรู้
+            $chk = $conn->prepare("SELECT COUNT(*) FROM assets WHERE asset_code LIKE ?");
+            $chk->execute([$prefix . '-' . $pickedSerial . '-%']);
+            if ((int)$chk->fetchColumn() > 0) {
+                $next = (int)$pickedSerial;
+            }
+        }
+        if ($next === 0) {
+            $next = fsn_next_serial($conn, $prefix);
+        }
         if ($next === 0) {
             $_SESSION['error_message'] = "เลขลำดับของ {$prefix} เต็ม 9999 แล้ว กรุณาใช้ชนิดอื่น";
             header("Location: list.php");
             exit;
         }
-        $asset_code = $prefix . '-' . sprintf('%04d', $next);
+
+        // ลำดับชิ้นนับต่อจากของแบบเดียวกันที่มีอยู่แล้ว ไม่เริ่ม 001 ใหม่ทุกปี
+        $itemPrefix = $prefix . '-' . sprintf('%04d', $next);
+        $itemNo     = fsn_next_item_no($conn, $itemPrefix);
+        if ($itemNo === 0) {
+            $_SESSION['error_message'] = "ลำดับชิ้นของ {$itemPrefix} เต็ม 999 แล้ว";
+            header("Location: list.php");
+            exit;
+        }
+
+        $asset_code = fsn_format_full($fsn_class, $fsn_type, $next, $fsn_yy, $fsn_fund, $itemNo);
 
         // ตรวจซ้ำอีกชั้นเผื่อ prefix ที่ประกอบขึ้นยังไม่ผ่านกฎ เช่น กลุ่มต่ำกว่า 10
         if (!fsn_is_valid($asset_code)) {
@@ -456,7 +542,7 @@ if (isset($_GET['delete_department'])) {
         <div class="col-md-6">
           <label class="form-label">เลขครุภัณฑ์</label>
           <div class="row g-2">
-            <div class="col-5">
+            <div class="col-4">
               <input type="text" name="fsn_class" id="fsn_class" class="form-control"
                      inputmode="numeric" pattern="[0-9]{4}" maxlength="4" placeholder="7110" required
                      title="ประเภท 4 หลัก (2 หลักแรกคือกลุ่ม)">
@@ -468,10 +554,37 @@ if (isset($_GET['delete_department'])) {
                      title="ชนิด 3 หลัก">
               <div class="form-text">ชนิด</div>
             </div>
+            <div class="col-3">
+              <input type="text" name="fsn_year" id="fsn_year" class="form-control"
+                     inputmode="numeric" pattern="[0-9]{2}|25[0-9]{2}|26[0-9]{2}" maxlength="4"
+                     value="<?= htmlspecialchars((string)$kpBudgetYear) ?>" required
+                     title="ปีงบประมาณ พ.ศ. กรอก 4 หลักหรือ 2 หลักก็ได้">
+              <div class="form-text">ปีงบประมาณ</div>
+            </div>
+            <div class="col-2">
+              <input type="text" name="fsn_fund" id="fsn_fund" class="form-control"
+                     inputmode="numeric" pattern="[0-9]" maxlength="1" placeholder="1" required
+                     list="fsn_fund_list" title="ประเภทเงินที่ใช้ซื้อ 1 หลัก">
+              <datalist id="fsn_fund_list">
+                <?php foreach (array_keys(fsn_fund_codes_seen()) as $fcode): ?>
+                  <option value="<?= htmlspecialchars($fcode) ?>"></option>
+                <?php endforeach; ?>
+              </datalist>
+              <div class="form-text">ประเภทเงิน</div>
+            </div>
+          </div>
+          <div class="row g-2 mt-1">
+            <div class="col-8">
+              <select name="fsn_serial" id="fsn_serial" class="form-select"
+                      title="ถ้าเป็นของแบบเดียวกับที่มีอยู่แล้ว ให้เลือกเลขเดิม ระบบจะเพิ่มลำดับชิ้นให้">
+                <option value="">ของแบบใหม่</option>
+              </select>
+              <div class="form-text">ลำดับคุณลักษณะ</div>
+            </div>
             <div class="col-4">
-              <input type="text" class="form-control" id="fsn_serial_preview" value="auto" readonly
-                     title="เลขลำดับ ระบบกำหนดให้อัตโนมัติ">
-              <div class="form-text">ลำดับ (อัตโนมัติ)</div>
+              <input type="text" class="form-control" id="fsn_item_preview" value="auto" readonly
+                     title="ลำดับชิ้น ระบบนับต่อจากของแบบเดียวกันที่มีอยู่แล้ว">
+              <div class="form-text">ลำดับชิ้น (อัตโนมัติ)</div>
             </div>
           </div>
           <div class="form-text mt-1" id="fsn_help"><?= htmlspecialchars(fsn_hint()) ?></div>
@@ -840,12 +953,37 @@ function printQR() {
 // เลือกหมวดหมู่แล้วช่องประเภทเปลี่ยนตามทันที และล็อกไว้ไม่ให้พิมพ์ทับ
 // เพื่อให้เลขครุภัณฑ์ตรงกับหมวดหมู่เสมอ ฝั่งเซิร์ฟเวอร์ก็ยึดหมวดหมู่เป็นหลักเช่นกัน
 (function () {
-  var GROUPS = <?= json_encode(fsn_groups(), JSON_UNESCAPED_UNICODE) ?>;
+  var GROUPS  = <?= json_encode(fsn_groups($conn), JSON_UNESCAPED_UNICODE) ?>;
+  var SERIALS = <?= json_encode($kpSerials, JSON_UNESCAPED_UNICODE) ?>;
   var cls  = document.getElementById("fsn_class");
   var help = document.getElementById("fsn_help");
   if (!cls || !help) return;
 
   var baseHelp = help.textContent;
+
+  // เติมตัวเลือกลำดับคุณลักษณะจากของที่มีอยู่แล้วใน ประเภท-ชนิด นั้น
+  // เลือกของแบบเดิม = ใช้เลขชุดที่ 3 เดิม ระบบจะไปเพิ่มเลขลำดับชิ้นให้แทน
+  var typ = document.getElementById("fsn_type");
+  var ser = document.getElementById("fsn_serial");
+  function fillSerials() {
+    if (!ser) return;
+    var c = (cls.value || "").replace(/\D/g, "");
+    var t = (typ && typ.value || "").replace(/\D/g, "");
+    var list = (c.length === 4 && t.length === 3) ? (SERIALS[c + "-" + t] || []) : [];
+    ser.innerHTML = "";
+    var blank = document.createElement("option");
+    blank.value = "";
+    blank.textContent = "ของแบบใหม่";
+    ser.appendChild(blank);
+    list.forEach(function (s) {
+      var o = document.createElement("option");
+      o.value = s.serial;
+      o.textContent = s.serial + " — " + s.name + " (" + s.pieces + " ชิ้น)";
+      ser.appendChild(o);
+    });
+  }
+  if (typ) typ.addEventListener("input", fillSerials);
+  cls.addEventListener("input", fillSerials);
 
   function describe() {
     var v = (cls.value || "").replace(/\D/g, "");
@@ -866,6 +1004,7 @@ function printQR() {
       cls.readOnly = true;
       cls.classList.add("fsn-locked");
       describe();
+      fillSerials();
     } else {
       // ล้างค่าเดิมทิ้งเสมอ ไม่งั้นเลขของหมวดหมู่ก่อนหน้าจะค้างอยู่
       // แล้วถูกบันทึกไปกับหมวดหมู่ใหม่โดยไม่มีใครสังเกต
@@ -875,6 +1014,7 @@ function printQR() {
       help.textContent = sel.value === ""
         ? baseHelp
         : "หมวดหมู่นี้ยังไม่ได้ผูกประเภท กรุณากรอกเอง หรือไปตั้งค่าที่หน้าหมวดหมู่";
+      fillSerials();
     }
   }
 

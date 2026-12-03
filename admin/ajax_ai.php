@@ -77,25 +77,41 @@ function tool_search_fsn(PDO $conn, array $input): array
         return ['count' => 0, 'results' => [], 'error' => 'ไม่ได้ระบุคำค้นหา'];
     }
 
+    // คอลัมน์ fsn_code คือรหัสที่พร้อมใช้งานจริง
+    //   กลุ่ม  -> 71
+    //   ประเภท -> 7110
+    //   ชนิด   -> 7110-002
+    $select = "SELECT level, code, type_code,
+                      CASE WHEN level = 'type' THEN CONCAT(code, '-', type_code) ELSE code END AS fsn_code,
+                      name_th, source
+                 FROM fsn_catalog";
+
     // ถ้าพิมพ์มาเป็นตัวเลขล้วน ให้ค้นจากรหัสแบบขึ้นต้นตรงกัน
-    // "71" จึงเจอทั้งกลุ่ม 71 ส่วน "7110" เจอเฉพาะรหัสนั้น
+    // "71" จึงเจอทั้งกลุ่ม 71 และประเภทในกลุ่มนั้น ส่วน "7110" เจอประเภทนั้นกับชนิดใต้มัน
     if (preg_match('/^\d{1,4}$/', $query)) {
         $stmt = $conn->prepare(
-            "SELECT class_code, LEFT(class_code, 2) AS group_code, name_th, source
-               FROM fsn_catalog
-              WHERE class_code LIKE ?
-              ORDER BY class_code
-              LIMIT 20"
+            "$select
+              WHERE code LIKE ?
+              ORDER BY level, code, type_code
+              LIMIT 30"
         );
         $stmt->execute([$query . '%']);
+    } elseif (preg_match('/^(\d{4})-(\d{1,3})$/', $query, $m)) {
+        // พิมพ์มาเป็น 7110-002 ให้ค้นชนิดนั้นตรง ๆ
+        $stmt = $conn->prepare(
+            "$select
+              WHERE code = ? AND type_code LIKE ?
+              ORDER BY type_code
+              LIMIT 30"
+        );
+        $stmt->execute([$m[1], $m[2] . '%']);
     } else {
         $like = '%' . $query . '%';
         $stmt = $conn->prepare(
-            "SELECT class_code, LEFT(class_code, 2) AS group_code, name_th, source
-               FROM fsn_catalog
+            "$select
               WHERE name_th LIKE ? OR keywords LIKE ?
-              ORDER BY class_code
-              LIMIT 20"
+              ORDER BY level, code, type_code
+              LIMIT 30"
         );
         $stmt->execute([$like, $like]);
     }
@@ -105,7 +121,9 @@ function tool_search_fsn(PDO $conn, array $input): array
         'count'   => count($rows),
         'results' => $rows,
         'note'    => $rows
-            ? 'รหัสเหล่านี้มาจากตารางอ้างอิงของระบบ ให้ตอบตามนี้เท่านั้น'
+            ? 'รหัสเหล่านี้คัดจากคู่มือการกำหนดหมายเลขพัสดุ สำนักงบประมาณ ให้ตอบตามนี้เท่านั้น '
+              . 'สามชุดแรกของเลขครุภัณฑ์มาจากคู่มือ (ประเภท-ชนิด-ลำดับคุณลักษณะ) '
+              . 'ส่วนปีงบประมาณและประเภทเงินสองชุดท้าย วิทยาลัยกำหนดเอง ไม่มีในคู่มือ'
             : 'ไม่พบรหัสที่ตรงกับคำค้นนี้ในตารางอ้างอิง ห้ามเดารหัสเอง',
     ];
 }
@@ -324,13 +342,17 @@ $toolsAdmin = [
         'type' => 'function',
         'function' => [
             'name' => 'search_fsn',
-            'description' => 'ค้นรหัสพัสดุ FSN จากตารางอ้างอิงของระบบ ใช้เมื่อผู้ใช้ถามว่าครุภัณฑ์ชนิดหนึ่งใช้รหัสอะไร หรือถามว่ารหัสหนึ่ง ๆ คืออะไร',
+            'description' => 'ค้นรหัสพัสดุ FSN จากตารางอ้างอิงที่คัดมาจากคู่มือการกำหนดหมายเลขพัสดุ '
+                             . 'ของสำนักงบประมาณโดยตรง ใช้เมื่อผู้ใช้ถามว่าครุภัณฑ์ชนิดหนึ่งใช้รหัสอะไร '
+                             . 'หรือถามว่ารหัสหนึ่ง ๆ คืออะไร ผลลัพธ์มี 3 ระดับ '
+                             . 'group คือกลุ่ม 2 หลัก, class คือประเภท 4 หลัก, type คือชนิด 3 หลักใต้ประเภทนั้น',
             'parameters' => [
                 'type' => 'object',
                 'properties' => [
                     'query' => [
                         'type' => 'string',
-                        'description' => 'ชื่อครุภัณฑ์ เช่น คอมพิวเตอร์ เครื่องปรับอากาศ หรือใส่ตัวเลขรหัสก็ได้ เช่น 7110 หรือ 71',
+                        'description' => 'ชื่อครุภัณฑ์ เช่น คอมพิวเตอร์ เครื่องปรับอากาศ '
+                                       . 'หรือใส่ตัวเลขรหัสก็ได้ เช่น 71 (กลุ่ม) 7110 (ประเภท) 7110-002 (ชนิด)',
                     ],
                 ],
                 'required' => ['query'],
@@ -379,13 +401,17 @@ $toolsUser = [
         'type' => 'function',
         'function' => [
             'name' => 'search_fsn',
-            'description' => 'ค้นรหัสพัสดุ FSN จากตารางอ้างอิงของระบบ ใช้เมื่อผู้ใช้ถามว่าครุภัณฑ์ชนิดหนึ่งใช้รหัสอะไร หรือถามว่ารหัสหนึ่ง ๆ คืออะไร',
+            'description' => 'ค้นรหัสพัสดุ FSN จากตารางอ้างอิงที่คัดมาจากคู่มือการกำหนดหมายเลขพัสดุ '
+                             . 'ของสำนักงบประมาณโดยตรง ใช้เมื่อผู้ใช้ถามว่าครุภัณฑ์ชนิดหนึ่งใช้รหัสอะไร '
+                             . 'หรือถามว่ารหัสหนึ่ง ๆ คืออะไร ผลลัพธ์มี 3 ระดับ '
+                             . 'group คือกลุ่ม 2 หลัก, class คือประเภท 4 หลัก, type คือชนิด 3 หลักใต้ประเภทนั้น',
             'parameters' => [
                 'type' => 'object',
                 'properties' => [
                     'query' => [
                         'type' => 'string',
-                        'description' => 'ชื่อครุภัณฑ์ เช่น คอมพิวเตอร์ เครื่องปรับอากาศ หรือใส่ตัวเลขรหัสก็ได้ เช่น 7110 หรือ 71',
+                        'description' => 'ชื่อครุภัณฑ์ เช่น คอมพิวเตอร์ เครื่องปรับอากาศ '
+                                       . 'หรือใส่ตัวเลขรหัสก็ได้ เช่น 71 (กลุ่ม) 7110 (ประเภท) 7110-002 (ชนิด)',
                     ],
                 ],
                 'required' => ['query'],
