@@ -800,7 +800,8 @@ if (isset($_GET['delete_department'])) {
           <strong><i class="fas fa-info-circle"></i> คำแนะนำ:</strong><br>
           1. กรุณา <a href="export_template.php" class="alert-link">ดาวน์โหลด Template</a> เพื่อดูรูปแบบคอลัมน์<br>
           2. คอลัมน์ "หมวดหมู่", "สถานที่", "แผนก" ให้ใส่เป็น <b>ตัวเลข ID</b> เท่านั้น<br>
-          3. หากรหัสครุภัณฑ์ซ้ำกับที่มีอยู่แล้ว ระบบจะข้ามแถวนั้นไปอัตโนมัติ
+          3. หากรหัสครุภัณฑ์ซ้ำกับที่มีอยู่แล้ว ระบบจะข้ามแถวนั้นไปอัตโนมัติ<br>
+          4. ถ้าเป็นไฟล์ <b>บัญชีครุภัณฑ์คงเหลือ</b> ของวิทยาลัย ให้ใช้ <a href="import_register.php" class="alert-link">หน้านำเข้าทะเบียนครุภัณฑ์</a> แทน
         </div>
         <div class="mb-3">
           <label class="form-label fw-bold">เลือกไฟล์ Excel (.xlsx, .xls)</label>
