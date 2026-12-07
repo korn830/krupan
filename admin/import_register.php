@@ -60,8 +60,15 @@ $plan = null;
 $result = null;
 $staged = kp_reg_staged_path();
 
+// ฐานข้อมูลที่ยังไม่ได้รัน migration จะนำเข้าไม่ได้ บอกให้ชัดแทนที่จะพังกลางทาง
+$schemaProblems = kp_register_schema_problems($conn);
+if ($schemaProblems) {
+    kp_reg_discard();
+    $staged = null;
+}
+
 // ---------- ดาวน์โหลดรายงานปัญหา ----------
-if (isset($_GET['download']) && $_GET['download'] === 'issues') {
+if (!$schemaProblems && isset($_GET['download']) && $_GET['download'] === 'issues') {
     if ($staged === null) {
         http_response_code(404);
         exit('ไม่พบไฟล์ที่อัปโหลดไว้ กรุณาอัปโหลดใหม่');
@@ -79,7 +86,7 @@ if (isset($_GET['download']) && $_GET['download'] === 'issues') {
     exit;
 }
 
-if ($_SERVER['REQUEST_METHOD'] === 'POST') {
+if (!$schemaProblems && $_SERVER['REQUEST_METHOD'] === 'POST') {
     $posted = $_POST['csrf_token'] ?? '';
     if (!is_string($posted) || !hash_equals($csrf, $posted)) {
         $error = 'เกิดข้อผิดพลาดในการส่งข้อมูล กรุณาลองใหม่อีกครั้ง';
@@ -141,7 +148,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
 }
 
 // ---------- มีไฟล์ค้างอยู่ -> แสดงตัวอย่าง ----------
-if ($staged !== null && $result === null) {
+if (!$schemaProblems && $staged !== null && $result === null) {
     try {
         $plan = kp_register_plan(kp_xlsx_read($staged), kp_register_context($conn));
     } catch (Throwable $e) {
@@ -202,7 +209,17 @@ if ($staged !== null && $result === null) {
         </div>
     <?php endif; ?>
 
-    <?php if ($plan === null && $result === null): ?>
+    <?php if ($schemaProblems): ?>
+        <div class="alert alert-warning" role="alert">
+            <h6 class="alert-heading"><i class="fas fa-database me-2"></i>ฐานข้อมูลยังไม่พร้อมสำหรับการนำเข้า</h6>
+            <ul class="mb-2">
+                <?php foreach ($schemaProblems as $msg): ?><li><?= kp_reg_h($msg) ?></li><?php endforeach; ?>
+            </ul>
+            <span class="small">รันไฟล์ที่ระบุแล้วโหลดหน้านี้ใหม่ ถ้าไม่แน่ใจว่าเคยรันอะไรไปแล้ว ให้ดูคำอธิบายในไฟล์ sql/migrations/ แต่ละไฟล์</span>
+        </div>
+    <?php endif; ?>
+
+    <?php if (!$schemaProblems && $plan === null && $result === null): ?>
         <div class="card mb-3"><div class="card-body">
             <p>อัปโหลดไฟล์ <b>บัญชีครุภัณฑ์คงเหลือ (.xlsx)</b> ซึ่งแต่ละชีทคือหนึ่งแผนก/งาน
                ระบบจะแสดงตัวอย่างผลให้ดูก่อน <b>ยังไม่เขียนอะไรลงฐานข้อมูลจนกว่าจะกดยืนยัน</b></p>

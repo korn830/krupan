@@ -559,7 +559,12 @@ function kp_register_plan(array $sheets, array $ctx = []): array
         }
         $partRows = $g['parts'];
         if ($partRows) {
-            $desc[] = 'รายการชิ้นส่วนตามทะเบียน (' . count($partRows) . ' รายการ):';
+            $head = 'รายการชิ้นส่วนตามทะเบียน (' . count($partRows) . ' รายการ)';
+            if (count($codes) > 1) {
+                // ทะเบียนเขียนชิ้นส่วนรวมไว้ใต้ช่วงเลขทั้งช่วง ไม่ได้แยกว่าชิ้นไหนเป็นของใบไหน
+                $head .= ' ทะเบียนระบุรวมของเลข ' . count($codes) . ' ชิ้นในช่วงนี้ ไม่ได้แยกว่าเป็นของชิ้นไหน';
+            }
+            $desc[] = $head . ':';
             foreach ($partRows as $p) {
                 $line = '- ' . preg_replace('/^[.\-\s]+/u', '', $p['name']);
                 if ($p['qty'] !== null) {
@@ -626,6 +631,34 @@ function kp_register_plan(array $sheets, array $ctx = []): array
 // =====================================================================
 //  4. อ่านข้อมูลอ้างอิงจากฐานข้อมูล
 // =====================================================================
+
+/**
+ * ตรวจว่าฐานข้อมูลรันไฟล์ migration ที่ตัวนำเข้าต้องใช้แล้ว
+ *
+ * ถ้าไม่ตรวจ ผู้ใช้ที่ยังไม่ได้รัน 006 จะเห็นแค่ "เขียนข้อมูลไม่สำเร็จ" เพราะสาเหตุจริงอยู่ใน
+ * error_log ซึ่งโฮสต์ราคาถูกมักเปิดดูไม่ได้ จึงบอกตรง ๆ ว่าต้องรันไฟล์ไหน
+ *
+ * @return string[] ข้อความบอกสิ่งที่ต้องทำ (ว่าง = พร้อมใช้งาน)
+ */
+function kp_register_schema_problems(PDO $conn): array
+{
+    $need = [
+        ['asset_action_log', 'actor_name', 'sql/migrations/006_action_log_complete.sql'],
+        ['categories', 'fsn_class', 'sql/migrations/001_fsn_numbering.sql'],
+    ];
+    $out = [];
+    foreach ($need as [$table, $column, $file]) {
+        try {
+            $has = $conn->query("SHOW COLUMNS FROM `{$table}` LIKE " . $conn->quote($column))->fetch() !== false;
+        } catch (PDOException $e) {
+            $has = false;
+        }
+        if (!$has) {
+            $out[] = "ฐานข้อมูลยังไม่มีคอลัมน์ {$table}.{$column} — ให้รันไฟล์ {$file} ก่อน";
+        }
+    }
+    return $out;
+}
 
 /** ข้อมูลที่ตัววางแผนต้องรู้จากฐานข้อมูล: แผนก หมวดหมู่ และเลขที่มีอยู่แล้ว */
 function kp_register_context(PDO $conn): array

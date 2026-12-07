@@ -221,6 +221,26 @@ check('เครื่องหมายคำพูดในข้อควา�
 check('เซลล์ปกติไม่ถูกแก้', kp_csv_cell('7110-002-0001') === '"7110-002-0001"');
 
 // ---------------------------------------------------------------
+echo "\n== ตรวจความพร้อมของฐานข้อมูล ==\n";
+$mp = make_xlsx(['งานพัสดุ' => $HEAD + [
+    6 => row('7125-002-0001-513-001 ถึง 003', 'ตู้เครื่องมือ', 3, 1000),
+    7 => row('7125-002-0001-513-001 ถึง 003(ประกอบตู้เครื่องมือ)', 'ประแจ', 1, 50),
+]]);
+$mpl = kp_register_plan(kp_xlsx_read($mp), []);
+unlink($mp);
+$d = $mpl['assets'][0]['description'] ?? '';
+check('ตู้ 3 ใบใช้รายการชิ้นส่วนเดียวกัน และบอกว่าทะเบียนไม่ได้แยกว่าเป็นของใบไหน',
+    count($mpl['assets']) === 3 && mb_strpos($d, 'ไม่ได้แยกว่าเป็นของชิ้นไหน') !== false && mb_strpos($d, 'ประแจ') !== false, $d);
+if (in_array('sqlite', PDO::getAvailableDrivers(), true)) {
+    // SQLite ไม่มี SHOW COLUMNS จึงเหมือนฐานข้อมูลที่ยังไม่มีคอลัมน์ ต้องบอกชื่อไฟล์ migration ที่ต้องรัน
+    $lite = new PDO('sqlite::memory:', null, null, [PDO::ATTR_ERRMODE => PDO::ERRMODE_EXCEPTION]);
+    $sp = kp_register_schema_problems($lite);
+    check('ฐานข้อมูลที่ยังไม่รัน migration: บอกให้รัน 006 และ 001',
+        count($sp) === 2 && mb_strpos(implode(' ', $sp), '006_action_log_complete.sql') !== false
+        && mb_strpos(implode(' ', $sp), '001_fsn_numbering.sql') !== false, json_encode($sp, JSON_UNESCAPED_UNICODE));
+}
+
+// ---------------------------------------------------------------
 $real = getenv('KP_REGISTER_XLSX');
 if ($real && is_file($real)) {
     echo "\n== ไฟล์ทะเบียนจริง (เทียบตัวเลขที่ตรวจไว้) ==\n";
@@ -263,6 +283,8 @@ if ($db) {
     $pl = kp_register_plan(kp_xlsx_read($p), kp_register_context($conn));
     unlink($p);
     $r1 = kp_register_apply($conn, $pl, ['borrowable' => false], null, 'ทดสอบ');
+    check('ฐานข้อมูลที่รัน migration ครบแล้ว: ตรวจความพร้อมผ่าน', kp_register_schema_problems($conn) === [],
+        json_encode(kp_register_schema_problems($conn), JSON_UNESCAPED_UNICODE));
     check('นำเข้ารอบแรกได้ 4 ชิ้น สร้างแผนก 1', $r1['inserted'] === 4 && $r1['departments_created'] === 1, json_encode($r1));
     $row = $conn->query("SELECT borrowable_status, location_id, purchase_date FROM assets WHERE asset_code = '9999-901-0001-691-021'")->fetch();
     check('ปิดการยืมไว้เป็นค่าเริ่มต้น สถานที่ว่าง วันที่ถอดรหัสถูก',
