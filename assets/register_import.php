@@ -64,7 +64,7 @@ function kp_xlsx_text(?SimpleXMLElement $node): string
         return '';
     }
     $out = isset($node->t) ? (string)$node->t : '';
-    foreach ($node->r as $run) {
+    foreach ($node->r ?? [] as $run) {
         $out .= (string)$run->t;
     }
     return $out;

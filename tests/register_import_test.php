@@ -212,6 +212,19 @@ check('ไม่มีเลขซ้ำในรายการที่จะ�
 check('แถวรายการนับถูก (ไม่นับลายเซ็น/แถวรวม)', $plan['stats']['item_rows'] === 18, (string)$plan['stats']['item_rows']);
 
 // ---------------------------------------------------------------
+echo "\n== ช่วงเลขที่เคยอ่านเกินจริง ==\n";
+foreach ([
+    '7110-007-0023-531-094ถึง096130',                       // 094-096 กับ 130 ไม่ใช่ 094 ถึง 130
+    '7730-003-0007-551-030 ถึง 031,551-034ถึง037,551-039',  // หลายช่วงในช่องเดียว
+    '7730-007-0005-011-020 ถึง 511-022',                    // ต้นช่วงกับท้ายช่วงคนละปี/เงิน
+] as $raw) {
+    check("ไม่เดาช่วง: {$raw}", fsn_expand_register_code($raw)['problem'] !== '');
+}
+foreach (['7440-001-0001-691042 ถึง 691088' => 47, '7110-002-0003-424-001ถึง -012' => 12, '7110-002-0001-382-002 ถึง 382-006' => 5] as $raw => $n) {
+    $r = fsn_expand_register_code($raw);
+    check("ยังอ่านได้: {$raw} = {$n} ชิ้น", $r['problem'] === '' && count($r['codes']) === $n);
+}
+
 echo "\n== CSV รายงานปัญหา ==\n";
 $csv = kp_register_issues_csv($plan);
 check('CSV ขึ้นต้นด้วย BOM เพื่อให้ Excel อ่านภาษาไทยถูก', substr($csv, 0, 3) === "\xEF\xBB\xBF");
@@ -249,8 +262,8 @@ if ($real && is_file($real)) {
     check('อ่านได้ 34 ชีท', count($rp['sheets']) === 32 && !$s['sheets_skipped'] || count($rp['sheets']) + count($s['sheets_skipped']) === 34,
         'มีรายการ ' . count($rp['sheets']) . ' ชีท');
     check('แถวรายการ 1,113 แถว (1,066 เลขปกติ + 20 เลขผิดรูปแบบ + 27 ไม่มีเลข)', $s['item_rows'] === 1113, (string)$s['item_rows']);
-    check('นำเข้าได้ 2,595 ชิ้น', $s['pieces_total'] === 2595, (string)$s['pieces_total']);
-    check('ต้องแก้ 159 แถว', $s['errors'] === 159, (string)$s['errors']);
+    check('นำเข้าได้ 2,519 ชิ้น', $s['pieces_total'] === 2519, (string)$s['pieces_total']);
+    check('ต้องแก้ 165 แถว', $s['errors'] === 165, (string)$s['errors']);
     $codes = array_column($rp['assets'], 'code');
     check('ไม่มีเลขซ้ำในแผน', count($codes) === count(array_unique($codes)));
     $yc = $s['year_check'];
